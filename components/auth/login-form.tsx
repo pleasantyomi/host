@@ -39,6 +39,12 @@ export function LoginForm() {
     setPending(true)
     setError(null)
 
+    if (!e.currentTarget) {
+      setError("Form submission error. Please try again.")
+      setPending(false)
+      return
+    }
+
     const formData = new FormData(e.currentTarget)
     const email = formData.get("email") as string
     const password = formData.get("password") as string

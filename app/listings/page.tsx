@@ -74,7 +74,16 @@ export default function HostListingsPage() {
           throw new Error(listingsResult.error || "Failed to fetch listings")
         }
 
-        setListings(listingsResult.listings || [])
+        // Deduplicate listings by creating a Map with unique keys
+        const uniqueListings = Array.from(
+          new Map(
+            (listingsResult.listings || []).map((listing: Listing) => 
+              [`${listing.type}-${listing.id}`, listing]
+            )
+          ).values()
+        ) as Listing[]
+
+        setListings(uniqueListings)
       } catch (err) {
         setError(
           typeof err === "object" && err !== null && "message" in err
@@ -214,7 +223,7 @@ export default function HostListingsPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredListings.map((listing) => (
-              <Card key={listing.id} className="bg-card border-border overflow-hidden">
+              <Card key={`${listing.type}-${listing.id}`} className="bg-card border-border overflow-hidden">
                 <div className="relative">
                   {listing.images?.[0] ? (
                     <img

@@ -68,6 +68,12 @@ export function HostRegistrationForm({ profile }: HostRegistrationFormProps) {
     setError(null)
     setSuccess(false)
 
+    if (!e.currentTarget) {
+      setError("Form submission error. Please try again.")
+      setPending(false)
+      return
+    }
+
     const formData = new FormData(e.currentTarget)
     const full_name = formData.get("full_name") as string
     const phone = formData.get("phone") as string

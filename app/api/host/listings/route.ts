@@ -67,19 +67,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Get stays listings
-    if ((!type || type === 'stays') && profile.listing_types?.includes('stays')) {
-      const { data: stays } = await supabase
-        .from("stays")
-        .select("*")
-        .eq("host_id", user.id)
-        .order("created_at", { ascending: false })
-      
-      if (stays) {
-        listings.push(...stays.map(stay => ({ ...stay, type: 'stays' })))
-      }
-    }
-
     // Sort all listings by created_at
     listings.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
@@ -151,22 +138,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check for potential duplicate listings (same title and location by same host)
-    const duplicateCheck = await supabase
-      .from(type === 'cars' ? 'cars' : type === 'stays' ? 'stays' : 'services')
-      .select('id')
-      .eq('host_id', user.id)
-      .eq('title', title)
-      .eq('location', location)
-      .single()
-
-    if (duplicateCheck.data) {
-      console.log('Duplicate listing detected:', duplicateCheck.data) // Debug log
-      return NextResponse.json(
-        { error: "A listing with the same title and location already exists" }, 
-        { status: 409 }
-      )
-    }
+    // Note: Duplicate listings with same title and location are now allowed
+    // This allows hosts to have multiple similar listings
 
     // Check if user has permission to create this type of listing
     if (!profile.listing_types?.includes(type)) {
@@ -218,12 +191,25 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // For hotels, room_type and total_rooms are required
-      if (typeSpecificData.accommodation_type === 'hotel' && (!typeSpecificData.room_type || !typeSpecificData.total_rooms)) {
+      // For hotels, room_types array is required
+      if (typeSpecificData.accommodation_type === 'hotel' && (!typeSpecificData.room_types || !Array.isArray(typeSpecificData.room_types) || typeSpecificData.room_types.length === 0)) {
         return NextResponse.json(
-          { error: "Missing required hotel fields: room_type, total_rooms" }, 
+          { error: "Missing required hotel field: at least one room type must be specified" }, 
           { status: 400 }
         )
+      }
+
+      // Validate room_types data for hotels
+      if (typeSpecificData.accommodation_type === 'hotel') {
+        const invalidRoomType = typeSpecificData.room_types.find((room: any) => 
+          !room.type || !room.quantity || room.quantity <= 0 || !room.price || room.price <= 0
+        )
+        if (invalidRoomType) {
+          return NextResponse.json(
+            { error: "Invalid room type data: all room types must have type, quantity, and price" }, 
+            { status: 400 }
+          )
+        }
       }
 
       // For non-hotels, bedrooms is required
@@ -236,7 +222,6 @@ export async function POST(request: NextRequest) {
       
       listingData = {
         ...listingData,
-        price_per_night: parseInt(typeSpecificData.price_per_night),
         bathrooms: parseInt(typeSpecificData.bathrooms || 1),
         max_guests: parseInt(typeSpecificData.max_guests),
         accommodation_type: typeSpecificData.accommodation_type,
@@ -244,15 +229,18 @@ export async function POST(request: NextRequest) {
         
         // Hotel-specific fields
         ...(typeSpecificData.accommodation_type === 'hotel' ? {
-          room_type: typeSpecificData.room_type,
-          total_rooms: parseInt(typeSpecificData.total_rooms),
+          room_types: typeSpecificData.room_types, // Store room types array
+          total_rooms: typeSpecificData.room_types.reduce((total: number, room: any) => total + parseInt(room.quantity), 0),
           star_rating: typeSpecificData.star_rating ? parseInt(typeSpecificData.star_rating) : null,
           check_in_time: typeSpecificData.check_in_time || '14:00',
           check_out_time: typeSpecificData.check_out_time || '11:00',
           room_size_sqm: typeSpecificData.room_size_sqm ? parseInt(typeSpecificData.room_size_sqm) : null,
-          hotel_amenities: typeSpecificData.amenities || []
+          hotel_amenities: typeSpecificData.amenities || [],
+          // Set price_per_night to the minimum room type price for basic compatibility
+          price_per_night: Math.min(...typeSpecificData.room_types.map((room: any) => parseInt(room.price)))
         } : {
           // Non-hotel fields
+          price_per_night: parseInt(typeSpecificData.price_per_night),
           bedrooms: parseInt(typeSpecificData.bedrooms),
           total_rooms: 1 // Default for apartments/villas
         })

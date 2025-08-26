@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Car, Home, Wrench, Upload, X, Loader2, CheckCircle } from "lucide-react"
+import { Car, Home, Wrench, Upload, X, Loader2, CheckCircle, Plus, Trash2 } from "lucide-react"
 import { CldUploadWidget } from "next-cloudinary"
 
 interface Profile {
@@ -33,6 +33,14 @@ export function AddListingForm({ profile }: AddListingFormProps) {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [submissionId, setSubmissionId] = useState<string | null>(null)
+  const [roomTypes, setRoomTypes] = useState<Array<{
+    id: string
+    type: string
+    quantity: number
+    price: number
+    description?: string
+    images: string[]
+  }>>([])
 
   const handleImageUpload = (result: any) => {
     if (result.event === "success") {
@@ -50,6 +58,53 @@ export function AddListingForm({ profile }: AddListingFormProps) {
     } else {
       setFeatures(prev => prev.filter(f => f !== feature))
     }
+  }
+
+  // Auto-add first room type when switching to hotel
+  useEffect(() => {
+    if (selectedType === 'stays' && accommodationType === 'hotel' && roomTypes.length === 0) {
+      addRoomType()
+    }
+  }, [accommodationType, selectedType])
+
+  const addRoomType = () => {
+    const newRoomType = {
+      id: `room_${Date.now()}`,
+      type: '',
+      quantity: 1,
+      price: 0,
+      description: '',
+      images: []
+    }
+    setRoomTypes(prev => [...prev, newRoomType])
+  }
+
+  const removeRoomType = (id: string) => {
+    setRoomTypes(prev => prev.filter(room => room.id !== id))
+  }
+
+  const updateRoomType = (id: string, field: string, value: any) => {
+    setRoomTypes(prev => prev.map(room => 
+      room.id === id ? { ...room, [field]: value } : room
+    ))
+  }
+
+  const handleRoomImageUpload = (roomId: string, result: any) => {
+    if (result.event === "success") {
+      setRoomTypes(prev => prev.map(room => 
+        room.id === roomId 
+          ? { ...room, images: [...room.images, result.info.secure_url].slice(0, 3) } // Limit 3 images per room type
+          : room
+      ))
+    }
+  }
+
+  const removeRoomImage = (roomId: string, imageIndex: number) => {
+    setRoomTypes(prev => prev.map(room => 
+      room.id === roomId 
+        ? { ...room, images: room.images.filter((_, i) => i !== imageIndex) }
+        : room
+    ))
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -79,6 +134,27 @@ export function AddListingForm({ profile }: AddListingFormProps) {
       return
     }
 
+    // Validate room types for hotels
+    if (selectedType === 'stays' && accommodationType === 'hotel' && roomTypes.length === 0) {
+      setError("Please add at least one room type for the hotel")
+      setPending(false)
+      setSubmissionId(null)
+      return
+    }
+
+    // Validate room type data for hotels
+    if (selectedType === 'stays' && accommodationType === 'hotel') {
+      const invalidRoomType = roomTypes.find(room => 
+        !room.type || room.quantity <= 0 || room.price <= 0 || room.images.length === 0
+      )
+      if (invalidRoomType) {
+        setError("Please complete all room type information (type, quantity, price, and at least one image)")
+        setPending(false)
+        setSubmissionId(null)
+        return
+      }
+    }
+
     try {
       // Handle driver checkbox for cars
       const withDriver = selectedType === 'cars' ? 
@@ -87,8 +163,15 @@ export function AddListingForm({ profile }: AddListingFormProps) {
 
       // Handle amenities for stays
       const amenities = selectedType === 'stays' ? 
-        Array.from(document.querySelectorAll('input[name="amenities"]:checked'))
-          .map(checkbox => (checkbox as HTMLInputElement).value) : []
+        (() => {
+          try {
+            const checkedAmenities = document.querySelectorAll('input[name="amenities"]:checked')
+            return Array.from(checkedAmenities).map(checkbox => (checkbox as HTMLInputElement).value)
+          } catch (error) {
+            console.warn('Error getting amenities:', error)
+            return []
+          }
+        })() : []
 
       const listingData = {
         ...data,
@@ -98,6 +181,7 @@ export function AddListingForm({ profile }: AddListingFormProps) {
         amenities: selectedType === 'stays' ? amenities : [],
         with_driver: withDriver, // Add driver option for cars
         accommodation_type: selectedType === 'stays' ? accommodationType : undefined,
+        room_types: selectedType === 'stays' && accommodationType === 'hotel' ? roomTypes : undefined,
         submission_id: currentSubmissionId, // Add submission tracking
       }
 
@@ -121,10 +205,12 @@ export function AddListingForm({ profile }: AddListingFormProps) {
       
       // Disable form to prevent further submissions
       const formElement = e.currentTarget
-      const inputs = formElement.querySelectorAll('input, select, textarea, button')
-      inputs.forEach(input => {
-        (input as HTMLInputElement).disabled = true
-      })
+      if (formElement) {
+        const inputs = formElement.querySelectorAll('input, select, textarea, button')
+        inputs.forEach(input => {
+          (input as HTMLInputElement).disabled = true
+        })
+      }
       
       setTimeout(() => {
         router.push("/listings")
@@ -471,32 +557,171 @@ export function AddListingForm({ profile }: AddListingFormProps) {
                             </SelectContent>
                           </Select>
                         </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="room_type">Room Type *</Label>
-                          <Select name="room_type" required>
-                            <SelectTrigger className="bg-background border-border rounded-full">
-                              <SelectValue placeholder="Select room type" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="standard">Standard Room</SelectItem>
-                              <SelectItem value="deluxe">Deluxe Room</SelectItem>
-                              <SelectItem value="premium">Premium Room</SelectItem>
-                              <SelectItem value="suite">Suite</SelectItem>
-                              <SelectItem value="presidential">Presidential Suite</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="total_rooms">Total Rooms Available *</Label>
-                          <Input
-                            id="total_rooms"
-                            name="total_rooms"
-                            type="number"
-                            min="1"
-                            placeholder="10"
-                            required
-                            className="bg-background border-border rounded-full"
-                          />
+                        
+                        {/* Room Types Manager for Hotels */}
+                        <div className="col-span-2 space-y-4">
+                          <div className="flex justify-between items-center">
+                            <Label>Room Types & Pricing *</Label>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={addRoomType}
+                              className="rounded-full"
+                            >
+                              <Plus className="h-4 w-4 mr-2" />
+                              Add Room Type
+                            </Button>
+                          </div>
+                          
+                          {roomTypes.length === 0 && (
+                            <div className="text-center py-8 border-2 border-dashed border-border rounded-lg">
+                              <p className="text-muted-foreground">No room types added yet</p>
+                              <p className="text-sm text-muted-foreground mt-1">Click "Add Room Type" to start</p>
+                            </div>
+                          )}
+                          
+                          {roomTypes.map((roomType, index) => (
+                            <Card key={roomType.id} className="bg-secondary/20">
+                              <CardContent className="p-4">
+                                <div className="flex justify-between items-start mb-4">
+                                  <h4 className="font-medium">Room Type {index + 1}</h4>
+                                  <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => removeRoomType(roomType.id)}
+                                    className="rounded-full"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                                
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                  <div className="space-y-2">
+                                    <Label>Room Type *</Label>
+                                    <Select 
+                                      value={roomType.type} 
+                                      onValueChange={(value) => updateRoomType(roomType.id, 'type', value)}
+                                    >
+                                      <SelectTrigger className="bg-background border-border rounded-full">
+                                        <SelectValue placeholder="Select room type" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="standard">Standard Room</SelectItem>
+                                        <SelectItem value="superior">Superior Room</SelectItem>
+                                        <SelectItem value="deluxe">Deluxe Room</SelectItem>
+                                        <SelectItem value="premium">Premium Room</SelectItem>
+                                        <SelectItem value="luxury">Luxury Room</SelectItem>
+                                        <SelectItem value="studio">Studio</SelectItem>
+                                        <SelectItem value="junior_suite">Junior Suite</SelectItem>
+                                        <SelectItem value="suite">Suite</SelectItem>
+                                        <SelectItem value="executive_suite">Executive Suite</SelectItem>
+                                        <SelectItem value="business_suite">Business Suite</SelectItem>
+                                        <SelectItem value="business_executive">Business Executive</SelectItem>
+                                        <SelectItem value="signature">Signature Room</SelectItem>
+                                        <SelectItem value="platinum">Platinum Room</SelectItem>
+                                        <SelectItem value="royal">Royal Suite</SelectItem>
+                                        <SelectItem value="presidential">Presidential Suite</SelectItem>
+                                        <SelectItem value="penthouse">Penthouse Suite</SelectItem>
+                                        <SelectItem value="honeymoon_suite">Honeymoon Suite</SelectItem>
+                                        <SelectItem value="family_room">Family Room</SelectItem>
+                                        <SelectItem value="connecting_rooms">Connecting Rooms</SelectItem>
+                                        <SelectItem value="accessible_room">Accessible Room</SelectItem>
+                                        <SelectItem value="club_room">Club Room</SelectItem>
+                                        <SelectItem value="cabana">Cabana</SelectItem>
+                                        <SelectItem value="villa">Villa</SelectItem>
+                                        <SelectItem value="cottage">Cottage</SelectItem>
+                                        <SelectItem value="bungalow">Bungalow</SelectItem>
+                                        <SelectItem value="loft">Loft</SelectItem>
+                                        <SelectItem value="apartment">Hotel Apartment</SelectItem>
+                                        <SelectItem value="residence">Hotel Residence</SelectItem>
+                                        <SelectItem value="extended_stay">Extended Stay Room</SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                  
+                                  <div className="space-y-2">
+                                    <Label>Number of Rooms *</Label>
+                                    <Input
+                                      type="number"
+                                      min="1"
+                                      placeholder="5"
+                                      value={roomType.quantity}
+                                      onChange={(e) => updateRoomType(roomType.id, 'quantity', parseInt(e.target.value) || 1)}
+                                      className="bg-background border-border rounded-full"
+                                    />
+                                  </div>
+                                  
+                                  <div className="space-y-2">
+                                    <Label>Price per Night (₦) *</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      placeholder="25000"
+                                      value={roomType.price}
+                                      onChange={(e) => updateRoomType(roomType.id, 'price', parseInt(e.target.value) || 0)}
+                                      className="bg-background border-border rounded-full"
+                                    />
+                                  </div>
+                                </div>
+                                
+                                <div className="mt-4">
+                                  <Label>Room Description (Optional)</Label>
+                                  <Textarea
+                                    placeholder="Describe this room type features, amenities, etc."
+                                    value={roomType.description || ''}
+                                    onChange={(e) => updateRoomType(roomType.id, 'description', e.target.value)}
+                                    className="bg-background border-border rounded-lg mt-2"
+                                    rows={2}
+                                  />
+                                </div>
+                                
+                                {/* Room Type Images */}
+                                <div className="mt-4">
+                                  <Label>Room Images (Up to 3)</Label>
+                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+                                    {roomType.images.map((image, imgIndex) => (
+                                      <div key={imgIndex} className="relative group">
+                                        <img
+                                          src={image}
+                                          alt={`Room ${roomType.type} ${imgIndex + 1}`}
+                                          className="w-full h-24 object-cover rounded-lg border border-border"
+                                        />
+                                        <Button
+                                          type="button"
+                                          variant="destructive"
+                                          size="sm"
+                                          className="absolute top-1 right-1 h-6 w-6 p-0 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                                          onClick={() => removeRoomImage(roomType.id, imgIndex)}
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </Button>
+                                      </div>
+                                    ))}
+                                    
+                                    {roomType.images.length < 3 && (
+                                      <CldUploadWidget
+                                        uploadPreset="carrrs_uploads"
+                                        onSuccess={(result) => handleRoomImageUpload(roomType.id, result)}
+                                      >
+                                        {({ open }) => (
+                                          <button
+                                            type="button"
+                                            onClick={() => open()}
+                                            className="w-full h-24 border-2 border-dashed border-border rounded-lg flex flex-col items-center justify-center hover:border-primary transition-colors"
+                                          >
+                                            <Upload className="h-6 w-6 text-muted-foreground mb-1" />
+                                            <span className="text-xs text-muted-foreground">Add Image</span>
+                                          </button>
+                                        )}
+                                      </CldUploadWidget>
+                                    )}
+                                  </div>
+                                </div>
+                              </CardContent>
+                            </Card>
+                          ))}
                         </div>
                       </div>
 

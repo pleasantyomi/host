@@ -121,7 +121,7 @@ export function ListingsManager({ cars, services, stays }: ListingsManagerProps)
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {cars.map((car) => (
-                <ListingCard key={car.id} item={car} type="cars" />
+                <ListingCard key={`cars-${car.id}`} item={car} type="cars" />
               ))}
             </div>
           )}
@@ -142,7 +142,7 @@ export function ListingsManager({ cars, services, stays }: ListingsManagerProps)
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {services.map((service) => (
-                <ListingCard key={service.id} item={service} type="services" />
+                <ListingCard key={`services-${service.id}`} item={service} type="services" />
               ))}
             </div>
           )}
@@ -163,7 +163,7 @@ export function ListingsManager({ cars, services, stays }: ListingsManagerProps)
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {stays.map((stay) => (
-                <ListingCard key={stay.id} item={stay} type="stays" />
+                <ListingCard key={`stays-${stay.id}`} item={stay} type="stays" />
               ))}
             </div>
           )}
